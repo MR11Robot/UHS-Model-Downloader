@@ -1,133 +1,134 @@
 # UHS Model Downloader
 
-Automatic player model downloader for the **UHS (Ultimate Hardcore Survival)** Sven Co-op server.
+A Rust utility that monitors Sven Co-op console logs for requested player models, then downloads and installs matching models into the configured player-model directory.
 
-Watches your Sven Co-op console log and automatically downloads and installs any missing player models from GameBanana — no manual work needed.
+The application loads model data from GitHub, resolves download sources through GameBanana, extracts ZIP or RAR archives, and copies folders containing `.mdl` files to the installation directory.
 
----
+## Features
+
+- Monitors the latest `console-*.log` file in the configured log directory.
+- Detects model names from log lines matching `[AF2P] Player ... model is <model-name>`.
+- Groups detected models and starts processing after the configured quiet period.
+- Downloads available models from GameBanana.
+- Supports ZIP and RAR archives.
+- Uses SQLite to track processed models and installed folders.
+- Checks configured search directories to avoid installing folders that are already present.
+- Installs only extracted folders that contain `.mdl` files.
 
 ## Requirements
 
-- Python 3.14+
-- [UnRAR](https://www.rarlab.com/download.htm) installed on your system (required for `.rar` extraction)
-- Sven Co-op installed via Steam
+- Windows
+- [Rust and Cargo](https://rustup.rs/)
+- Access to the UHS server setup and its plugin, which provides the model information this downloader expects in the game log:
+  ```text
+  [AF2P] Player ... model is <model-name>
+  ```
+- An internet connection to access model databases and download sources.
+- WinRAR's `UnRAR.exe` is required only when processing RAR archives. ZIP extraction is built in.
 
----
+## Configuration
 
-## Installation
+Copy the example configuration and update its paths for your system:
 
-```bash
-git clone https://github.com/MR11Robot/UHS-Model-Downloader
+```powershell
+Copy-Item config.example.json config.json
 ```
 
----
-
-## Setup
-
-### 1. Create a virtual environment & activate
-```bash
-cd UHS-Model-Downloader
-python -m venv .venv
-.\.venv\Scripts\activate
-```
-
-### 2. Install dependencies
-```bash
-pip install poetry
-poetry install
-```
-
-### 3. Enable Console Logging in Sven Co-op
-
-The tool works by reading Sven Co-op's console log file, so you need to enable it first.
-
-1. Launch Sven Co-op
-2. Open the in-game console (default: `~`)
-3. Type the following command and hit Enter:
-
-```
-condebug
-```
-
-You should see this confirmation message:
-
-```
-Console debugging enabled: console-*.log
-```
-
-The log files are saved in your Sven Co-op folder, e.g.:
-```
-C:\Program Files (x86)\Steam\steamapps\common\Sven Co-op\
-```
-
----
-
-### 4. Configure `config.json`
-
-Create a `config.json` file in the project directory:
+Example `config.json`:
 
 ```json
 {
-    "unrar_tool": "C:\\Program Files\\WinRAR\\UnRAR.exe",
-    "search_dirs": [
-        "C:\\Steam\\steamapps\\common\\Sven Co-op\\svencoop\\models\\player",
-        "C:\\Steam\\steamapps\\common\\Sven Co-op\\svencoop_addon\\models\\player",
-        "C:\\Steam\\steamapps\\common\\Sven Co-op\\svencoop_downloads\\models\\player"
-    ],
-    "install_dir": "C:\\Steam\\steamapps\\common\\Sven Co-op\\svencoop_addon\\models\\player",
-    "temp_dir": "temp",
-    "log_dir": "C:\\Steam\\steamapps\\common\\Sven Co-op",
-    "scan_timeout": 3
+  "unrar_tool": "C:\\Program Files\\WinRAR\\UnRAR.exe",
+  "search_dirs": [
+    "D:\\SteamLibrary\\steamapps\\common\\Sven Co-op\\svencoop_addon\\models\\player",
+    "D:\\SteamLibrary\\steamapps\\common\\Sven Co-op\\svencoop_downloads\\models\\player"
+  ],
+  "install_dir": "D:\\SteamLibrary\\steamapps\\common\\Sven Co-op\\svencoop_addon\\models\\player",
+  "temp_dir": "temp",
+  "log_dir": "D:\\SteamLibrary\\steamapps\\common\\Sven Co-op",
+  "scan_timeout": 10
 }
 ```
 
-| Key | Description |
+| Setting | Description |
 |---|---|
-| `unrar_tool` | Full path to `UnRAR.exe` |
-| `search_dirs` | Directories to check for already-installed models (checked before downloading) |
-| `install_dir` | Where new models will be installed |
-| `temp_dir` | Temporary folder used during download and extraction |
-| `log_dir` | Directory containing the `console-*.log` files |
-| `scan_timeout` | Seconds to wait after the last detected model before starting downloads |
+| `unrar_tool` | Full path to `UnRAR.exe`. ZIP archives do not require it. |
+| `search_dirs` | Directories checked for existing model folders before installation. |
+| `install_dir` | Destination directory for player model folders. |
+| `temp_dir` | Temporary download and extraction directory. It is removed after processing each model. |
+| `log_dir` | Directory containing the game's `console-*.log` files. |
+| `scan_timeout` | Seconds to wait after the latest detected model before processing the collected models. |
 
----
+Use escaped backslashes (`\\`) in Windows paths in JSON strings.
 
-## Usage
+## Run
 
-1. Run the tool:
-```bash
-python main.py
+Run from the project directory:
+
+```powershell
+cargo run
 ```
 
-2. Join the UHS server, then type the following command in the Sven Co-op in-game console:
+To build and run a release executable:
+
+```powershell
+cargo build --release
+.\target\release\uhs-model-downloader.exe
 ```
+
+The application loads the model databases, then watches the most recently modified `console-*.log` file in `log_dir`. Run it from the directory containing `config.json`: the configuration file, `models.db`, and relative temporary-directory paths are resolved from the current working directory.
+
+## In-Game Usage
+
+This workflow has been tested on the UHS server, which uses a plugin to provide the model information the downloader needs. It is not guaranteed to work on other Sven Co-op servers: they may not have the same plugin or produce the expected log entries.
+
+On UHS, with the downloader running, players should open the Sven Co-op console and enter:
+
+```text
 .model @all
 ```
-This will print each player's model to the console, and the tool will automatically detect and download any missing ones.
 
----
+The UHS server plugin responds by writing player model details to the game log. The downloader detects entries matching the format above and processes those models.
 
 ## How It Works
 
-1. Watches the latest `console-*.log` file in `log_dir`
-2. Detects lines matching `[AF2P] Player ... model is ...`
-3. Collects models until no new ones appear for `scan_timeout` seconds
-4. Looks up each model's MD5 hash from the [pmodels](https://github.com/wootguy/pmodels) database
-5. Falls back to [wootdata](https://github.com/wootguy) if the model isn't in the main database
-6. Downloads the model from GameBanana, extracts it, and copies it to the install directory
-7. Records everything in a local `models.db` SQLite database to avoid re-downloading
+1. Watches the latest console log and collects model names from matching log lines.
+2. Waits for `scan_timeout` seconds after the last new model is detected.
+3. Looks up each model's MD5 in the downloaded GitHub database, with WootData as a fallback.
+4. Resolves the model's source and currently processes GameBanana (`gb:`) sources.
+5. Downloads and extracts the archive, then searches it for folders containing `.mdl` files.
+6. Copies folders that are not already installed and records the results in SQLite.
 
----
+## Local Database
 
-## Database
+The program creates `models.db` on startup, with the following tables:
 
-The tool creates a local `models.db` file with two tables:
+- `requested_models` tracks processed model names and their status, such as `installed`, `not_found`, `no_source`, or `trashed`.
+- `installed_folders` tracks folder names that have been installed or found in the configured search directories.
 
-- **`requested_models`** — every model that was looked up, with its status: `installed`, `not_found`, `no_source`, `trashed`, `extract_error`, or `no_mdl`
-- **`installed_folders`** — every model folder that was successfully installed
+The database file is excluded from Git by `.gitignore`.
 
----
+## Status Messages
 
-## Author
+- `[INSTALLED]` — the model folder was copied to the installation directory.
+- `[SKIP]` — the model was already processed, or the folder already exists.
+- `[NOT FOUND]` — no matching model was found in the available databases.
+- `[NO SOURCE]` — no download source was found for the model.
+- `[TRASHED]` — the GameBanana item has no available files.
+- `[NO MDL FOUND]` — the downloaded archive contained no model folder with an `.mdl` file.
+- `[ERROR]` — an error occurred while processing the model.
 
-**MR11Robot** — taha.youssef.fares@gmail.com
+## Development
+
+Check and test the Rust project with:
+
+```powershell
+cargo check
+cargo test
+```
+
+## Notes
+
+- Make sure `log_dir` exists and contains a `console-*.log` file before starting the application.
+- Processed model statuses are stored in `models.db`. To retry a model that was marked as unavailable or failed, remove its record from `requested_models`.
+- If RAR extraction fails, verify that `unrar_tool` points to a valid `UnRAR.exe`.
